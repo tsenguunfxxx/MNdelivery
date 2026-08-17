@@ -1,0 +1,562 @@
+// Delivery Management System — Prisma schema
+// Neon PostgreSQL + Prisma 7 (driver adapter: @prisma/adapter-pg)
+//
+// ЖИЧ: Мөнгөн дүн бүр Int (₮). Төгрөгт бутархай нэгж байхгүй тул Decimal/Float
+// ашиглахгүй — ингэснээр бөөрөнхийлөлтийн алдаа огт үүсэхгүй.
+
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+// ─────────────────────────────────────────────────────────────
+// ENUMS
+// ─────────────────────────────────────────────────────────────
+
+enum UserRole {
+  ADMIN
+  SHOP
+  DRIVER
+}
+
+enum UserStatus {
+  ACTIVE
+  INACTIVE
+}
+
+enum ShopStatus {
+  PENDING // Бүртгүүлэх хүсэлт илгээсэн, админ хараахан баталгаажуулаагүй
+  ACTIVE
+  INACTIVE
+  REJECTED // Админ хүсэлтийг татгалзсан
+}
+
+enum DriverStatus {
+  AVAILABLE
+  BUSY
+  OFFLINE
+  INACTIVE
+}
+
+enum VehicleType {
+  MOTORCYCLE
+  CAR
+  VAN
+  TRUCK
+  BICYCLE
+}
+
+enum ProductStatus {
+  ACTIVE
+  INACTIVE
+}
+
+enum OrderStatus {
+  PENDING // Хүлээгдэж байна
+  ASSIGNED // Жолоочид оноосон
+  ACCEPTED // Хүлээн авсан
+  PICKED_UP // Бараа хүлээн авсан
+  ON_THE_WAY // Хүргэлтэнд гарсан
+  DELIVERED // Хүргэгдсэн
+  PAYMENT_CONFIRMED // Төлбөр баталгаажсан
+  COMPLETED // Дууссан
+  CANCELLED // Цуцлагдсан
+  FAILED // Амжилтгүй
+  RETURNED // Буцаагдсан
+}
+
+enum DeliveryStatus {
+  ASSIGNED
+  ACCEPTED
+  PICKED_UP
+  ON_THE_WAY
+  DELIVERED
+  COMPLETED
+  CANCELLED
+  FAILED
+  RETURNED
+}
+
+enum PaymentMethod {
+  CASH
+  QPAY
+  BANK_TRANSFER
+  PREPAID
+}
+
+enum PaymentStatus {
+  PENDING
+  PAID
+  FAILED
+  REFUNDED
+}
+
+enum PricingScope {
+  DEFAULT
+  DISTRICT
+  SHOP
+}
+
+enum NotificationType {
+  ORDER_CREATED
+  ORDER_ASSIGNED
+  ORDER_ACCEPTED
+  ORDER_PICKED_UP
+  ORDER_ON_THE_WAY
+  ORDER_DELIVERED
+  ORDER_FAILED
+  ORDER_CANCELLED
+  PAYMENT_CONFIRMED
+  // ХУУЧИРСАН: баталгаажуулах кодыг зургаар сольсон (Phase 10).
+  // Postgres enum-аас утга хасах нь өмнөх мэдэгдлүүдийг эвдэх тул үлдээв.
+  // Шинээр ХЭЗЭЭ Ч ашиглахгүй.
+  DELIVERY_OTP
+  LOW_STOCK
+  SHOP_REGISTERED
+  SHOP_APPROVED
+  SHOP_REJECTED
+  SYSTEM
+}
+
+// ─────────────────────────────────────────────────────────────
+// USER / SHOP / DRIVER
+// ─────────────────────────────────────────────────────────────
+
+model User {
+  id           String     @id @default(cuid())
+  name         String
+  email        String     @unique
+  phone        String?
+  passwordHash String
+  role         UserRole
+  status       UserStatus @default(ACTIVE)
+  imageUrl     String?
+
+  // SHOP role — аль дэлгүүрт харьяалагдах вэ (нэг дэлгүүр олон ажилтантай байж болно)
+  shopId String?
+  shop   Shop?   @relation(fields: [shopId], references: [id], onDelete: SetNull)
+
+  // DRIVER role — 1:1
+  driver Driver?
+
+  auditLogs         AuditLog[]
+  notifications     Notification[]
+  confirmedPayments Payment[]      @relation("PaymentConfirmedBy")
+
+  // Тооцоо баталгаажуулсан бүртгэл (хэн тушаасныг тэмдэглэсэн бэ)
+  settledDrivers DriverSettlement[] @relation("DriverSettlementBy")
+  settledShops   ShopSettlement[]   @relation("ShopSettlementBy")
+
+  lastLoginAt DateTime?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  @@index([role, status])
+  @@index([shopId])
+}
+
+model Shop {
+  id      String     @id @default(cuid())
+  name    String
+  logoUrl String?
+  phone   String
+  email   String?
+  address String?
+  status  ShopStatus @default(ACTIVE)
+
+  // Өөрөө бүртгүүлсэн эсэх — админ үүсгэсэн дэлгүүр шууд ACTIVE байна
+  isSelfRegistered Boolean @default(false)
+  // Татгалзсан шалтгаан (REJECTED үед)
+  rejectReason String?
+  // Хэн, хэзээ баталгаажуулсан
+  approvedAt DateTime?
+
+  users            User[]
+  products         Product[]
+  customers        Customer[]
+  orders           Order[]
+  deliveryPricings DeliveryPricing[]
+  settlements      ShopSettlement[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([status])
+  @@index([name])
+}
+
+model Driver {
+  id            String       @id @default(cuid())
+  userId        String       @unique
+  user          User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  name          String
+  phone         String
+  vehicleType   VehicleType  @default(MOTORCYCLE)
+  vehicleNumber String?
+  status        DriverStatus @default(OFFLINE)
+
+  deliveries  Delivery[]
+  settlements DriverSettlement[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([status])
+  @@index([phone])
+}
+
+// ─────────────────────────────────────────────────────────────
+// PRODUCT
+// ─────────────────────────────────────────────────────────────
+
+model Product {
+  id                String        @id @default(cuid())
+  shopId            String
+  shop              Shop          @relation(fields: [shopId], references: [id], onDelete: Cascade)
+  name              String
+  sku               String
+  description       String?
+  price             Int // ₮
+  stock             Int           @default(0)
+  // Үлдэгдэл багатай гэж үзэх босго (Shop dashboard дээр анхааруулна)
+  lowStockThreshold Int           @default(5)
+  imageUrl          String?
+  status            ProductStatus @default(ACTIVE)
+
+  orderItems OrderItem[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([shopId, sku])
+  @@index([shopId, status])
+  @@index([shopId, name])
+  @@index([shopId, stock])
+}
+
+// ─────────────────────────────────────────────────────────────
+// CUSTOMER / ADDRESS
+// ─────────────────────────────────────────────────────────────
+
+model Customer {
+  id     String @id @default(cuid())
+  shopId String
+  shop   Shop   @relation(fields: [shopId], references: [id], onDelete: Cascade)
+  name   String
+  phone  String
+
+  addresses Address[]
+  orders    Order[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  // Нэг дэлгүүрт нэг утас = нэг хэрэглэгч
+  @@unique([shopId, phone])
+  @@index([shopId, name])
+}
+
+model Address {
+  id             String   @id @default(cuid())
+  customerId     String
+  customer       Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  district       String // Дүүрэг
+  khoroo         String // Хороо
+  building       String // Байр
+  apartment      String // Тоот
+  additionalInfo String? // Нэмэлт мэдээлэл
+
+  // Ирээдүйд Google Maps-д ашиглана
+  latitude  Float?
+  longitude Float?
+
+  orders Order[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([customerId])
+  @@index([district])
+}
+
+// ─────────────────────────────────────────────────────────────
+// ORDER
+// ─────────────────────────────────────────────────────────────
+
+model Order {
+  id          String @id @default(cuid())
+  // Хүн уншихад зориулсан дугаар: #10245 (DB sequence — давхцахгүй)
+  orderNumber Int    @unique @default(autoincrement())
+
+  shopId     String
+  shop       Shop     @relation(fields: [shopId], references: [id])
+  customerId String
+  customer   Customer @relation(fields: [customerId], references: [id])
+  addressId  String
+  address    Address  @relation(fields: [addressId], references: [id])
+
+  subtotal    Int // Барааны нийт дүн (₮)
+  deliveryFee Int // Хүргэлтийн үнэ (₮) — DeliveryPricing-оос snapshot
+  totalAmount Int // subtotal + deliveryFee
+
+  // ЖИЧ: Захиалга үүсэх үед төлбөрийн төрөл ХАРААХАН МЭДЭГДЭХГҮЙ.
+  // Хэрэглэгч юугаар төлөхийг жолооч газар дээр нь тодруулж, төлбөр
+  // баталгаажуулах үедээ сонгоно. Тиймээс энэ талбар nullable.
+  paymentMethod PaymentMethod?
+  paymentStatus PaymentStatus  @default(PENDING)
+  status        OrderStatus    @default(PENDING)
+
+  note         String?
+  cancelReason String?
+
+  items    OrderItem[]
+  delivery Delivery?
+  payment  Payment?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([shopId, status, createdAt])
+  @@index([status, createdAt])
+  @@index([createdAt])
+  @@index([paymentStatus])
+}
+
+model OrderItem {
+  id        String  @id @default(cuid())
+  orderId   String
+  order     Order   @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  productId String
+  product   Product @relation(fields: [productId], references: [id])
+
+  // Snapshot — бараа хожим өөрчлөгдсөн ч захиалга хэвээр
+  productName String
+  quantity    Int
+  unitPrice   Int
+  subtotal    Int
+
+  // Жолооч дэлгүүрээс бараа авахдаа мөр бүрийг тэмдэглэнэ
+  pickedUp Boolean @default(false)
+
+  createdAt DateTime @default(now())
+
+  @@index([orderId])
+  @@index([productId])
+}
+
+// ─────────────────────────────────────────────────────────────
+// DELIVERY
+// ─────────────────────────────────────────────────────────────
+
+model Delivery {
+  id       String @id @default(cuid())
+  orderId  String @unique
+  order    Order  @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  driverId String
+  driver   Driver @relation(fields: [driverId], references: [id])
+
+  status DeliveryStatus @default(ASSIGNED)
+
+  // Тооцооны snapshot (оноох үед хөлдөнө)
+  deliveryFee    Int
+  driverEarning  Int
+  companyEarning Int
+
+  // Хүргэлтийн баталгаажуулалт — зураг (заавал биш)
+  proofImageUrl String?
+  failureReason String?
+
+  assignedAt  DateTime  @default(now())
+  acceptedAt  DateTime?
+  pickedUpAt  DateTime?
+  startedAt   DateTime?
+  deliveredAt DateTime?
+  completedAt DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([driverId, status])
+  @@index([driverId, assignedAt])
+  @@index([status])
+}
+
+// ─────────────────────────────────────────────────────────────
+// PAYMENT
+// ─────────────────────────────────────────────────────────────
+
+model Payment {
+  id      String @id @default(cuid())
+  orderId String @unique
+  order   Order  @relation(fields: [orderId], references: [id], onDelete: Cascade)
+
+  // Жолооч төлбөр авах үедээ сонгоно (тэр болтол мэдэгдэхгүй)
+  method PaymentMethod?
+  status PaymentStatus @default(PENDING)
+
+  amount         Int // Төлөх ёстой дүн
+  receivedAmount Int? // Бодитоор хүлээн авсан дүн
+  reference      String? // Гүйлгээний утга / QPay invoice id
+  note           String?
+
+  confirmedById String?
+  confirmedBy   User?     @relation("PaymentConfirmedBy", fields: [confirmedById], references: [id], onDelete: SetNull)
+  confirmedAt   DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([status, method])
+  @@index([createdAt])
+}
+
+// ─────────────────────────────────────────────────────────────
+// DELIVERY PRICING — хүргэлтийн үнийг hardcode хийхгүй
+// ─────────────────────────────────────────────────────────────
+
+model DeliveryPricing {
+  id    String       @id @default(cuid())
+  name  String
+  scope PricingScope @default(DEFAULT)
+
+  // scope-оос хамаарч утгатай болно
+  district String?
+  shopId   String?
+  shop     Shop?   @relation(fields: [shopId], references: [id], onDelete: Cascade)
+
+  baseFee   Int // Хэрэглэгчээс авах хүргэлтийн үнэ (₮)
+  driverFee Int // Жолоочид ногдох хувь (₮). Компанийн орлого = baseFee − driverFee
+
+  // Ирээдүйд зай/жингээр үнэ тогтооход бэлэн (одоогоор null)
+  minDistanceKm Float?
+  maxDistanceKm Float?
+  minWeightGram Int?
+  maxWeightGram Int?
+
+  // Хамгийн өндөр priority-тэй, идэвхтэй, хүчинтэй дүрэм сонгогдоно
+  priority      Int       @default(100)
+  isActive      Boolean   @default(true)
+  effectiveFrom DateTime  @default(now())
+  effectiveTo   DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([isActive, priority])
+  @@index([scope, district])
+  @@index([shopId])
+}
+
+// ─────────────────────────────────────────────────────────────
+// САРЫН ТООЦОО (SETTLEMENT)
+//
+// Жолооч бэлнээр цуглуулсан мөнгөө компанид тушаана, компани дэлгүүрт
+// барааны борлуулалтыг шилжүүлнэ. Хоёулаа САР бүрээр тооцогдоно.
+//
+// ЖИЧ: Тэмдэглэх мөчийн тоонуудыг SNAPSHOT-оор хадгална. Хожим захиалга
+// цуцлагдсан ч тухайн үед хийгдсэн тооцоо өөрчлөгдөхгүй — санхүүгийн
+// бүртгэл нь өнгөрсөн үеийн баримт учраас.
+// ─────────────────────────────────────────────────────────────
+
+model DriverSettlement {
+  id       String @id @default(cuid())
+  driverId String
+  driver   Driver @relation(fields: [driverId], references: [id], onDelete: Cascade)
+
+  periodYear  Int // 2026
+  periodMonth Int // 1-12
+
+  deliveryCount Int // Тухайн сард дуусгасан хүргэлт
+  cashCollected Int // Бэлнээр хэрэглэгчээс авсан нийт мөнгө (₮)
+  driverEarning Int // Жолоочид ногдох хувь (₮)
+  amountDue     Int // Компанид тушаах ёстой дүн = cashCollected − driverEarning
+  paidAmount    Int // Бодитоор тушаасан дүн (₮)
+
+  note String?
+
+  // Хэн, хэзээ тушаасан гэж тэмдэглэсэн бэ
+  settledAt   DateTime @default(now())
+  settledById String?
+  settledBy   User?    @relation("DriverSettlementBy", fields: [settledById], references: [id], onDelete: SetNull)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  // Нэг жолооч, нэг сард ЯГ нэг тооцоо
+  @@unique([driverId, periodYear, periodMonth])
+  @@index([periodYear, periodMonth])
+}
+
+model ShopSettlement {
+  id     String @id @default(cuid())
+  shopId String
+  shop   Shop   @relation(fields: [shopId], references: [id], onDelete: Cascade)
+
+  periodYear  Int
+  periodMonth Int
+
+  orderCount   Int // Тухайн сард дууссан захиалга
+  salesAmount  Int // Барааны үнийн дүн (₮) — дэлгүүрт өгөх мөнгө
+  deliveryFees Int // Хүргэлтийн төлбөр (₮) — компанид үлдэнэ
+  paidAmount   Int // Дэлгүүрт бодитоор шилжүүлсэн дүн (₮)
+
+  reference String? // Гүйлгээний утга / дугаар
+  note      String?
+
+  settledAt   DateTime @default(now())
+  settledById String?
+  settledBy   User?    @relation("ShopSettlementBy", fields: [settledById], references: [id], onDelete: SetNull)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([shopId, periodYear, periodMonth])
+  @@index([periodYear, periodMonth])
+}
+
+// ─────────────────────────────────────────────────────────────
+// AUDIT LOG / NOTIFICATION
+// ─────────────────────────────────────────────────────────────
+
+model AuditLog {
+  id     String  @id @default(cuid())
+  userId String?
+  user   User?   @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  action     String // LOGIN, ORDER_CREATED, DRIVER_ASSIGNED, STOCK_CHANGED ...
+  entityType String // Order, Product, Delivery, Payment ...
+  entityId   String?
+  metadata   Json?
+  ipAddress  String?
+  userAgent  String?
+
+  createdAt DateTime @default(now())
+
+  @@index([entityType, entityId])
+  @@index([userId, createdAt])
+  @@index([action, createdAt])
+}
+
+model Notification {
+  id     String @id @default(cuid())
+  userId String
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  type    NotificationType
+  title   String
+  message String
+
+  entityType String?
+  entityId   String?
+
+  isRead Boolean   @default(false)
+  readAt DateTime?
+
+  createdAt DateTime @default(now())
+
+  @@index([userId, isRead, createdAt])
+}

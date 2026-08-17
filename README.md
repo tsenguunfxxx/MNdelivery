@@ -1,36 +1,169 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# MNDelivery — Хүргэлтийн удирдлагын систем
 
-## Getting Started
+Онлайн дэлгүүрүүдтэй хамтран ажилладаг хүргэлтийн компанид зориулсан систем.
+Бүх UI монгол хэл дээр, код англиар.
 
-First, run the development server:
+- Архитектур, ERD, workflow → [ARCHITECTURE.md](./ARCHITECTURE.md)
+
+## Технологи
+
+| Давхарга | Технологи |
+|---|---|
+| Frontend | Next.js 16 (App Router), React 19, TypeScript strict |
+| UI | Tailwind CSS v4, shadcn/ui, Lucide |
+| DB | Neon PostgreSQL |
+| ORM | Prisma 7 (`@prisma/adapter-pg` driver adapter) |
+| Auth | Auth.js v5 (NextAuth) — Credentials + JWT |
+| Deploy | Vercel |
+
+> Next.js 16-д `middleware.ts` нь **`proxy.ts`** болж нэрлэгдсэн — [src/proxy.ts](./src/proxy.ts)
+
+## Суулгах
+
+```bash
+npm install
+```
+
+## 1. Neon холболт тохируулах
+
+[console.neon.tech](https://console.neon.tech) дээр project үүсгээд 2 холболтын мөрийг ав:
+
+- **Pooled** (хостод `-pooler` орсон) → `DATABASE_URL`
+- **Direct** (pooler-гүй) → `DIRECT_URL`
+
+`.env` файлд бич (`.env.example`-г үлгэр болго):
+
+```bash
+DATABASE_URL="postgresql://...-pooler.../neondb?sslmode=require"
+DIRECT_URL="postgresql://.../neondb?sslmode=require"
+AUTH_SECRET="..."   # openssl rand -base64 32
+```
+
+## 2. Migration + seed
+
+```bash
+npm run db:migrate
+```
+
+```bash
+npm run db:seed
+```
+
+## 3. Ажиллуулах
 
 ```bash
 npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+## Туршилтын бүртгэл (seed)
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+| Role | Имэйл | Нууц үг |
+|---|---|---|
+| ADMIN | admin@delivery.mn | Admin@12345 |
+| SHOP | fashion@delivery.mn | Shop@12345 |
+| SHOP | tech@delivery.mn | Shop@12345 |
+| DRIVER | bold@delivery.mn | Driver@12345 |
+| DRIVER | temuulen@delivery.mn | Driver@12345 |
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+> Production дээр эдгээр нууц үгийг ЗААВАЛ солино.
 
-## Learn More
+## Скриптүүд
 
-To learn more about Next.js, take a look at the following resources:
+| Команд | Тайлбар |
+|---|---|
+| `npm run dev` | Хөгжүүлэлтийн сервер |
+| `npm run build` | Prisma generate + production build |
+| `npm run typecheck` | TypeScript шалгалт |
+| `npm run lint` | ESLint |
+| `npm run db:migrate` | Migration үүсгэж, хэрэгжүүлэх |
+| `npm run db:deploy` | Production migration (Vercel) |
+| `npm run db:seed` | Анхны өгөгдөл |
+| `npm run db:studio` | Prisma Studio |
+| `npm run db:reset` | DB-г бүрэн шинэчлэх (өгөгдөл устана) |
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+## Хөгжүүлэлтийн үе шат
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+- [x] **PHASE 1** — Prisma schema, migration, seed, Auth.js, role, proxy, самбарын бүтэц
+- [x] **PHASE 2** — Admin: дэлгүүр, жолоочийн CRUD (хайлт, шүүлт, хуудаслалт, төлөв)
+- [x] **PHASE 3** — Бүтээгдэхүүн CRUD, үлдэгдлийн удирдлага, өөрчлөлтийн түүх
+- [x] **PHASE 4** — Хэрэглэгч, хаяг, захиалга үүсгэх (атомик stock хасалт), DeliveryPricing
+- [x] **PHASE 5** — Жолоочид оноох, жолоочийн урсгал (accept → pickup → on the way → delivered)
+- [x] **PHASE 6** — Төлбөр баталгаажуулах, захиалга дуусгах, орлого ба жолоочийн тооцооны тайлан
+- [x] **PHASE 7** — Хүргэлт баталгаажуулалт, мэдэгдлийн хонх, Google Maps холбоос
+      *(хүргэлтийн баталгаа зураг — Cloudinary түлхүүрт `create` эрх хүлээгдэж байна)*
+- [x] **PHASE 8** — Дэвшилтэт шүүлтүүр (огноо, дэлгүүр, жолооч, төлбөр, дүүрэг),
+      `/admin/audit` бүртгэлийн хуудас, дэлгүүрийн тохиргоо (мэдээлэл, лого,
+      нууц үг солих), loading/error/404 харагдац, нэвтрэх хязгаарлалт,
+      аюулгүй байдлын толгойнууд, security review
 
-## Deploy on Vercel
+- [x] **PHASE 9** — Дэлгүүрийн өөрөө бүртгүүлэх (`/register`) + админы
+      баталгаажуулалт, `/admin/users` хэрэглэгчийн удирдлага (мэдээлэл засах,
+      нууц үг шинэчлэх, устгах), өөрийн профайл + аватар зураг (админ, жолооч,
+      дэлгүүр), `/shop/reports` дэлгэрэнгүй тайлан, барааны зураг
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+- [x] **PHASE 10** — Жолоочийн сарын тооцоо (`/admin/orders` дээр жолооч + он/сар),
+      төлбөрийн төрлийг жолооч хүргэх үедээ сонгох, баталгаажуулах кодыг
+      зургаар солих (зураг заавал биш), `/admin/shops/sales` дэлгүүрийн
+      борлуулалт + CSV тайлан + шилжүүлгийн бүртгэл
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+- [x] **PHASE 11** — Улс даяарх хүргэлт: 21 аймгийн 330 сум нэмэгдэж,
+      хүргэх бүсийн сонголт бүлэглэгдсэн (`MNDelivery` брэнд)
+
+## Хүргэх бүс
+
+Хүргэлт **Улаанбаатарын 9 дүүрэг + 21 аймгийн 330 сум** буюу нийт 339
+нэгжид хийгдэнэ. Жагсаалт нь [src/lib/utils/locations.ts](./src/lib/utils/locations.ts)
+дотор нэг эх сурвалжаас тодорхойлогдоно.
+
+| Төрөл | Хадгалагдах утга |
+|---|---|
+| УБ-ын дүүрэг | `Баянгол дүүрэг` |
+| Аймгийн сум | `Ховд — Булган` |
+
+> Сумын нэр аймаг хооронд давхардна (ж. «Булган» нь 4 аймагт байдаг) тул
+> утгыг аймгийн нэртэй хамт хадгална. УБ-ын дүүргийн утга ӨМНӨХ хэвээр —
+> өмнө үүссэн захиалга, үнийн дүрэм эвдрэхгүй.
+
+Хүргэлтийн үнийг бүс тус бүрээр `/admin/settings` → «Бүсээр (дүүрэг / сум)»
+дүрмээр тогтооно. Дүрэм тогтоогоогүй бүсэд нийтлэг үнэ хэрэглэгдэнэ.
+
+## Сарын тооцоо
+
+Мөнгө **хэрэглэгч → жолооч → компани → дэлгүүр** гэсэн замаар явдаг тул
+сар бүр хоёр талын тооцоо хийгдэнэ:
+
+| Хаана | Хэн хэнд | Тооцох аргачлал |
+|---|---|---|
+| `/admin/orders` (жолооч + он/сар сонгоход) | Жолооч → Компани | Бэлнээр авсан − жолоочийн орлого |
+| `/admin/shops/sales` | Компани → Дэлгүүр | Σ барааны үнийн дүн (дууссан захиалга) |
+
+Тэмдэглэсэн дүн болон **он сар өдөр** нь хадгалагдаж, дараа нь өөрчлөгдөхгүй
+(snapshot). Буруу тэмдэглэвэл «Тэмдэглэгээ буцаах» товчоор буцаана — аудитад
+хоёулаа үлдэнэ. Тайланг CSV-ээр татаж болно (Excel-д кирилл зөв уншигдана).
+
+## Төлбөрийн төрөл
+
+Захиалга үүсэх үед дэлгүүр хэрэглэгч юугаар төлөхийг **мэдэхгүй** тул
+төлбөрийн төрөл хоосон байна. Жолооч хүргээд газар дээр нь асууж
+сонгоно (бэлэн / QPay / банк / урьдчилсан). Хүргэлтийн баталгаа зураг нь
+**заавал биш** — зураггүй ч «Хүргэсэн» гэж тэмдэглэж болно.
+
+## Нууц үгийн талаар
+
+Нууц үг нь **bcrypt**-ээр эргэлт буцалтгүй hash хэлбэрээр хадгалагддаг тул
+**админ ч, систем ч түүнийг буцааж унших боломжгүй**. Хэрэглэгч нууц үгээ
+мартсан бол `/admin/users` → **«Нууц үг шинэчлэх»** товчоор шинэ нууц үг
+тохируулж, нэг удаа хараад хэрэглэгчид дамжуулна.
+
+## Зураг байршуулалт (Cloudinary)
+
+`.env` дотор дараах хэлбэрээр өгнө:
+
+```
+CLOUDINARY_URL="cloudinary://<api_key>:<api_secret>@<cloud_name>"
+```
+
+Түлхүүр нь **`create` (upload) эрхтэй** байх ёстой. Эрх дутуу бол Cloudinary
+`403 — Request forbidden due to missing permissions (actions=["create"])`
+гэж хариулж, зураг байршуулах үйлдэл л алдаа өгнө (бусад хэсэг хэвийн ажиллана).
+Эрхийг Cloudinary Console → **Settings → API Keys** хэсгээс тохируулна.
